@@ -82,7 +82,8 @@ static struct { uint64_t to_modem, from_modem, dropped; } cpif_count;
 /* RUNTIME: offsets du pktproc_info_v2 dans cp_rmem — publiés par le modem au handshake.
  * Le driver modem (hakios.akita_modem.c, étape 6) les lit ; ici on les reprend via extern. */
 extern void hakios_modem_pktproc_info(uint32_t *ul_ring_off, uint32_t *dl_ring_off,
-    uint32_t *ul_buff_off, uint32_t *info_off);   /* TODO: fournir côté driver modem */
+    uint32_t *ul_buff_off, uint32_t *info_off);   /* driver modem husky */
+extern bool hakios_modem_data_attach(const char *apn);   /* driver modem husky : SIT_SET_INITIAL_ATTACH_APN */
 
 static inline void cpif_doorbell(uint32_t val)
 {
@@ -108,7 +109,8 @@ bool hakios_cpif_data_setup(void)
 	q->num_desc = CPIF_NUM_DESC;
 	q->max_pkt = CPIF_MAX_PKT;
 	q->fore_ptr = q->done_ptr = 0;
-	/* TODO: PDP attach (SIT_SET_INITIAL_ATTACH_APN) via le driver modem, puis cpif_up = true */
+	/* PDP attach: ouvre la session data côté modem (SIT), APN par défaut opérateur */
+	hakios_modem_data_attach(NULL);
 	cpif_up = true;
 	printf("cpif: data path up (ul@%x dl@%x buf@%x)\n", ul_off, dl_off, buf_off);
 	return true;
