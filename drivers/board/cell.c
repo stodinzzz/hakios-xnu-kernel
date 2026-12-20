@@ -26,6 +26,21 @@
 #include <sys/systm.h>
 #include <sys/board/net.h>
 #include <sys/board/ipa.h>
+#if defined(CONFIG_HAKIOS_CELL_CPIF)
+#include <board/cpif.h>
+#define CELL_BE_TRANSMIT  hakios_cpif_transmit
+#define CELL_BE_POLL      hakios_cpif_poll
+#define CELL_BE_READY     hakios_cpif_data_ready
+#define CELL_BE_STATUS    hakios_cpif_status
+#define CELL_BE_NAME      "cpif"
+#else
+#define CELL_BE_TRANSMIT  hakios_ipa_transmit
+#define CELL_BE_POLL      hakios_ipa_poll
+#define CELL_BE_READY     hakios_ipa_data_ready
+#define CELL_BE_STATUS    hakios_ipa_status
+#define CELL_BE_NAME      "ipa"
+#endif
+
 
 #define CELL_UNIT               1
 #define CELL_MUX                1               /* the QMAP mux id the session is bound to (WDS Bind Mux Data Port) */
@@ -292,7 +307,7 @@ cell_transmit(mbuf_t packet, size_t length)
 			cell_count.dropped_out++;       /* (a release, say, or no session yet: not the modem's either) */
 		}
 	} else if (type == 0x0800) {
-		ok = session.up && cell_routed(frame, length) && hakios_ipa_transmit(CELL_MUX, frame + 14, length - 14);
+		ok = session.up && cell_routed(frame, length) && CELL_BE_TRANSMIT(CELL_MUX, frame + 14, length - 14);
 		if (ok) {
 			cell_count.to_modem++;
 		} else {
@@ -333,7 +348,7 @@ static unsigned
 cell_poll(void)
 {
 	static unsigned ticks;
-	unsigned got = hakios_ipa_poll(cell_receive);
+	unsigned got = CELL_BE_POLL(cell_receive);
 	bool stopped = false;
 
 	/*
@@ -341,9 +356,9 @@ cell_poll(void)
 	 * is not said to be over): nothing more can pass, so the link goes down as if the session had ended, and the stack
 	 * stops sending on it (nor are its ARP and DHCP answered). A session told afterwards brings it up again.
 	 */
-	if (session.up && !hakios_ipa_data_ready()) {
+	if (session.up && !CELL_BE_READY()) {
 		lck_mtx_lock(&cell_lock);
-		stopped = session.up && !hakios_ipa_data_ready();
+		stopped = session.up && !CELL_BE_READY();
 		if (stopped) {
 			session.up = false;
 		}
@@ -357,7 +372,7 @@ cell_poll(void)
 	if (++ticks % 30000 == 0 && (cell_count.to_modem != 0 || cell_count.from_modem != 0 || cell_count.dropped_out != 0)) {
 		char line[256];
 
-		hakios_ipa_status(line, sizeof(line));
+		CELL_BE_STATUS(line, sizeof(line));
 		printf("cell: so far %llu packets to the modem, %llu from it; dropped %llu out, %llu in; %llu not IPv4; ARP %llu, DHCP %llu; "
 		    "IPA: %s\n", cell_count.to_modem, cell_count.from_modem, cell_count.dropped_out, cell_count.dropped_in, cell_count.not_ip4,
 		    cell_count.arp, cell_count.dhcp, line);
@@ -424,7 +439,7 @@ hakios_cell_attach(void)
 {
 	uint32_t t = 0;
 
-	if (cell_attached || !hakios_ipa_data_ready()) {
+	if (cell_attached || !CELL_BE_READY()) {
 		return;
 	}
 	PE_parse_boot_argn("modem_ipa_data_trace", &t, sizeof(t));
