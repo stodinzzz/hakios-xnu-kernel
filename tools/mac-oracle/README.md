@@ -34,3 +34,14 @@ re-provisionnement auto en cas d'échec). L'identité présentée à Apple est r
 Dépendances : `pip3 install --user requests websocket-client`.
 
 Test : `python3 anisette_server.py &` puis `curl -s http://127.0.0.1:6969/ | python3 -m json.tool`.
+
+### Endpoint /absinthe (pont AAAbsintheSigner, iCloud/iMessage)
+`POST /absinthe` avec `{"data": <base64>}` -> `{"ok":true,"signature": <base64>}`.
+Backend = binaire `absinthe` placé à côté du serveur (sinon 501 explicite). Sur macOS 27,
+l'XPC akd refuse les CLI non signés Apple, donc le backend tourne plutôt dans une VM macOS
+où akd répond. Côté device : hook `AAAbsintheSigner` dans `device/google/husky/store/prefs_anisette.m`
+(méthodes "*sign*" enveloppées, fallback sur l'original si l'oracle ne signe pas).
+
+### Identité device (seed)
+`tools/identity.py husky` génère et garde un seed stable dans `~/.config/hakios/identity/husky`
+-> serial/MLB/ECID identiques à chaque boot (identité cohérente pour IDS/iMessage, comme un hackintosh).

@@ -55,6 +55,43 @@ static NSDictionary *fetch_json(void) {
     return fetch_json_q(nil);
 }
 
+// POST JSON vers l'oracle (ex. /absinthe pour AAAbsintheSigner) — synchrone, 8 s.
+static NSDictionary *fetch_json_post(NSString *path, NSDictionary *payload) {
+    NSString *u = [NSString stringWithContentsOfFile:@"/private/var/db/anisette.url" encoding:NSUTF8StringEncoding error:nil];
+    u = [u stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!u.length || !path.length) return nil;
+    NSURL *url = [NSURL URLWithString:[u stringByAppendingString:path]];
+    if (!url) return nil;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8.0];
+    req.HTTPMethod = @"POST";
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSData *respData = nil;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+        (void)r; (void)e;
+        respData = data;
+        dispatch_semaphore_signal(sem);
+    }] resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
+    if (!respData) return nil;
+    NSDictionary *j = [NSJSONSerialization JSONObjectWithData:respData options:0 error:nil];
+    return [j isKindOfClass:[NSDictionary class]] ? j : nil;
+}
+
+// Pont Absinthe : signe <data> via l'oracle (<anisette.url>/absinthe) -> NSData signature, nil si indispo.
+static NSData *absinthe_sign_via_oracle(NSData *data) {
+    if (!data.length) return nil;
+    NSDictionary *res = fetch_json_post(@"/absinthe",
+        @{@"data": [data base64EncodedStringWithOptions:0]});
+    NSString *sig = res[@"signature"];
+    if (![sig isKindOfClass:[NSString class]] || !sig.length) {
+        plog("absinthe: oracle sans signature (%@)", res[@"err"] ?: @"?");
+        return nil;
+    }
+    return [[NSData alloc] initWithBase64EncodedString:sig options:0];
+}
+
 static id (*orig_dataTask1)(id, SEL, NSURLRequest *);
 static id (*orig_dataTask2)(id, SEL, NSURLRequest *, id);
 static void (*orig_setValue)(id, SEL, NSString *, NSString *);
@@ -634,6 +671,30 @@ static void init_prefs_anisette(void) {
             return 1;
         }));
     }
+    Class aaSigner = NSClassFromString(@"AAAbsintheSigner");
+    if (aaSigner) {
+        unsigned int mc = 0;
+        Method *ml = class_copyMethodList(aaSigner, &mc);
+        for (unsigned int i = 0; i < mc; i++) {
+            SEL sel = method_getName(ml[i]);
+            const char *sn = sel_getName(sel);
+            if (!strcasestr(sn, "sign")) continue;
+            NSMethodSignature *sig = [aaSigner instanceMethodSignatureForSelector:sel];
+            if (!sig || [sig numberOfArguments] < 3) continue;
+            const char *types = [sig getArgumentTypeAtIndex:2];
+            if (!types || types[0] != '@') continue; // 1er arg = data à signer
+            IMP orig = method_getImplementation(ml[i]);
+            method_setImplementation(ml[i], imp_implementationWithBlock(^id(id self, NSData *data) {
+                NSData *s = absinthe_sign_via_oracle(data);
+                if (s) return s;
+                plog("absinthe: fallback orig %s", sn);
+                return ((id (*)(id, SEL, id))orig)(self, sel, data);
+            }));
+            plog("HOOKED AAAbsintheSigner %s -> oracle /absinthe", sn);
+        }
+        free(ml);
+    }
+
     Class amsKb = NSClassFromString(@"AMSKeybag");
     if (amsKb) {
         Method m;

@@ -37,6 +37,26 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0"))
         req = json.loads(self.rfile.read(n)) if n > 0 else {}
+        if self.path.endswith("/absinthe"):
+            # Pont AAAbsintheSigner : le device poste {"data": <base64>} et attend {"signature": <base64>}.
+            # macOS 27 bloque l'XPC akd aux CLI non signés Apple -> backend = binaire 'absinthe' externe
+            # (ex. tournant dans une VM macOS où akd répond). Sans binaire : 501 explicite.
+            binabs = os.path.join(DIR, "absinthe")
+            if os.path.exists(binabs):
+                try:
+                    out = subprocess.check_output([binabs], input=self.rfile.read(n) if n else b"{}")
+                    res = json.loads(out)
+                except Exception as e:
+                    res = {"ok": False, "err": str(e)}
+            else:
+                res = {"ok": False, "err": "no absinthe backend (place an 'absinthe' binary next to anisette_server.py, e.g. from a macOS VM where akd answers)"}
+            body = json.dumps(res).encode()
+            self.send_response(200 if res.get("ok") else 501)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.endswith("/sp_start"):
             req["cmd"] = "sp_start"
             res = sp_call(req)
