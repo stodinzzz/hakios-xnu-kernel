@@ -8,6 +8,8 @@ import threading
 import urllib.parse
 import uuid
 
+import anisette_v3
+
 DIR = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(DIR, "anisette")
 LU = hashlib.sha256(b"wsm-default-user").hexdigest().upper()
@@ -53,8 +55,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
-        raw = subprocess.check_output([BIN])
-        d = json.loads(raw)
+        d = _v3_headers()
         if "type" in qs and "dsid" in qs:
             try:
                 t = int(qs["type"][0])
@@ -76,7 +77,10 @@ class H(http.server.BaseHTTPRequestHandler):
         d.setdefault("X-Apple-I-MD-RINFO", "17106176")
         d.setdefault("X-Apple-I-MD-LU", LU)
         d.setdefault("X-Mme-Device-Id", DEV_ID)
-        d["X-MMe-Client-Info"] = "<iMac20,1> <macOS;26.7.4;25G429> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        d["X-MMe-Client-Info"] = os.environ.get(
+            "HUSKY_CLIENT_INFO",
+            "<iPhone17,3> <iPhone OS;27.2;25C123> <com.apple.AppStore/1.0 (com.apple.appstored/1.0)>",
+        )
         d["X-Apple-I-Client-Time"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         body = json.dumps(d).encode()
         self.send_response(200)
@@ -84,6 +88,18 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+_V3_STATE = {"state": None, "lock": threading.Lock()}
+
+def _v3_headers():
+    with _V3_STATE["lock"]:
+        if _V3_STATE["state"] is None:
+            _V3_STATE["state"] = anisette_v3.provision()
+        try:
+            return anisette_v3.get_headers(_V3_STATE["state"])
+        except Exception:
+            _V3_STATE["state"] = anisette_v3.provision()
+            return anisette_v3.get_headers(_V3_STATE["state"])
 
 if __name__ == "__main__":
     print("Serving macOS Anisette on http://127.0.0.1:6969/")

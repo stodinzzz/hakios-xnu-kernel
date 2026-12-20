@@ -14,3 +14,23 @@ Côté tel husky : /private/var/db/anisette.url = http://<ip-du-mac-sur-lien-usb
 
 Avertissement : utiliser un Apple ID secondaire recommandé (usage hors ToS Apple sur
 matériel non-Apple). Les apps FairPlay cryptid=1 ne tourneront de toute façon pas sans SEP.
+
+## Mise à jour 2026-12-20 : anisette-v3 logiciel (macOS 27 compatible)
+
+Sur macOS 27, `+[AMSAnisette headersForRequest:account:type:bag:]` passe par l'XPC
+`com.apple.ak.anisette.xpc` (akd) qui exige une signature Apple réelle — un CLI ad-hoc
+est tué (SIGKILL 137). `anisette.m` (wrapper natif) reste pour référence mais ne sert plus.
+
+**Chemin actif** : `anisette_v3.py` — provisionnement anisette-v3 purement logiciel via le
+protocole SideStore (`wss://ani.sidestore.io/v3/provisioning_session` + GsService2
+midStartProvisioning/midFinishProvisioning), testé OK le 2026-12-20 : renvoie de vrais
+headers `X-Apple-I-MD`, `X-Apple-I-MD-M`, `X-Apple-I-MD-RINFO`, `X-Apple-AMD` (adi_pb).
+
+`anisette_server.py` sert ces headers sur `127.0.0.1:6969` (état provisionné mis en cache,
+re-provisionnement auto en cas d'échec). L'identité présentée à Apple est réglable via
+`HUSKY_CLIENT_INFO` — par défaut `<iPhone17,3> <iPhone OS;27.2;25C123> <com.apple.AppStore/1.0 ...>`
+(l'appareil est donc présenté comme un **iPhone 17 sous iOS 27.2** côté App Store).
+
+Dépendances : `pip3 install --user requests websocket-client`.
+
+Test : `python3 anisette_server.py &` puis `curl -s http://127.0.0.1:6969/ | python3 -m json.tool`.
