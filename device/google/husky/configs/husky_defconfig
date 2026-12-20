@@ -1,0 +1,4 @@
+# HakiOS defconfig for the Pixel 8 Pro (husky): common kernel + zuma family + this device
+#include common_defconfig
+#include zuma.config
+#include husky.config
