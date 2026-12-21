@@ -15,3 +15,13 @@
 
 ## Prochain
 - Boot image husky (tools/mkubootimg.py -d husky) puis fastboot boot sur unité dev.
+
+## 2026-12-21 — QEMU installé et boot chaîne validé
+- QEMU 11.2.0 installé sans brew/sudo : bouteilles Homebrew `arm64_tahoe` téléchargées
+  directement depuis ghcr.io (script /tmp/pour_bottles.py) et extraites dans `~/.homebrew`
+  (qemu + 29 deps), wrapper `~/.homebrew/bin/qemu-system-aarch64-wrap` avec DYLD_FALLBACK_LIBRARY_PATH.
+  Firmware UEFI aarch64 : edk2 extrait de UTM.app (`/tmp/utm/.../edk2-aarch64-code.fd`).
+- Boot `tools/qemu-kernel.sh hakios-kernel` (loader.efi zig + noyau) : **le noyau démarre
+  dans QEMU virt** (857 lignes : dlil, ifnet, drivers akita/husky qui sondent). Panic ensuite
+  sur `SMC` (PSCI méthode smc du téléphone) — attendu en machine virt, pas une régression.
+- `make qemu` (noyau board virt xnu-12377 + tests) lancé en fond pour validation complète.
