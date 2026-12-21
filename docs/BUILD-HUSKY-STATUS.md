@@ -25,3 +25,15 @@
   dans QEMU virt** (857 lignes : dlil, ifnet, drivers akita/husky qui sondent). Panic ensuite
   sur `SMC` (PSCI méthode smc du téléphone) — attendu en machine virt, pas une régression.
 - `make qemu` (noyau board virt xnu-12377 + tests) lancé en fond pour validation complète.
+
+## 2026-12-21 — Toolchain Mac reconstruite sans brew/sudo (bouteilles ghcr direct)
+Installés dans `~/.homebrew` via bouteilles `arm64_tahoe` téléchargées sur ghcr.io
+(script /tmp/pour_bottles.py) : qemu 11.2.0, llvm 23 (clang), lld (ld64.lld), python@3.13,
+gawk, make, automake/autoconf/libtool/m4 (placeholders @@HOMEBREW_*@@ patchés à la main).
+Wrappers : /tmp/bin/python3 (python 3.13.18 fonctionnel), /tmp/bin/qemu-system-aarch64,
+/tmp/bin/timeout (shim), XNU_CLANG_DIR=/tmp/xclang2 (clang+ld64.lld).
+- Boot QEMU validé : `tools/qemu-kernel.sh hakios-kernel` -> noyau démarre (857 lignes,
+  init drivers OK), panic sur SMC/PSCI (attendu en virt, noyau téléphone).
+- Bloquant restant pour un rebuild noyau from scratch : `make kernel` default cible
+  xnu-12377/BUILD bcm2837 -> "Unsupported CURRENT_MACHINE_CONFIG BCM2837" sans Xcode;
+  le build 8796 du 20/12 utilisait xnu-src/xnu-8796.121.2 (tag upstream absent -> check build.sh).
